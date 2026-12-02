@@ -40,6 +40,20 @@ const RADIUS := 12  # ボタン・板の角の丸み(ネオン管の曲がり)
 static var _fonts := {}
 static var _num: Font = null
 
+# 立体の絵(v0.4.0。Blender で tools/art/render.py → pack.py が assets/art/ に置く)。無ければ null で、各所は前の図形で描く。
+static var _art := {}
+# 立体の絵が奥へ落とす影(左上からの光なので右下へずらす)。絵がある時だけ描く
+const SHADOW := Color(0.0, 0.0, 0.02, 0.5)
+const SHADOW_OFF := Vector2(5, 7)
+const ART_SCALE := 2.0  # 絵の px / 画面の px
+
+
+static func art(name: String) -> Texture2D:
+	if not _art.has(name):
+		var p := "res://assets/art/%s.png" % name
+		_art[name] = load(p) if ResourceLoader.exists(p) else null
+	return _art[name]
+
 
 static func font(weight: int = 400) -> Font:
 	if not _fonts.has(weight):

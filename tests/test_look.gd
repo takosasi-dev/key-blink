@@ -275,3 +275,20 @@ func test_new_best_result_has_one_celebration() -> bool:
 	ok(not q.new_best, "初めての回(比べる最高が無い)には灯さない")
 	q.free()
 	return true
+
+
+# v0.4.0 の立体の絵(tools/art/): 自機・敵 4 種・キーの台は置く範囲(Field.ART_RECT)の 2 倍、壁は区切りの 2 倍、奥の基板は遊ぶ場所の幅。
+# 無い絵の名前は null(前の図形で描く二段構え)
+func test_art_files_fit_their_rects() -> bool:
+	for n: String in Field.ART_RECT:
+		var tex := Kit.art(n)
+		ok(tex != null, "立体の絵 %s がある" % n)
+		if tex != null:
+			eq(tex.get_size(), (Field.ART_RECT[n] as Rect2).size * Kit.ART_SCALE, "%s の大きさは置く範囲の 2 倍" % n)
+	var wall := Kit.art("wall")
+	ok(wall != null and wall.get_size() == Vector2(Field.WALL_ART_W, B.WALL_H) * Kit.ART_SCALE, "壁の区切りの絵")
+	var deep := Kit.art("deep")
+	ok(deep != null and is_equal_approx(deep.get_size().x, B.FIELD_RIGHT - B.FIELD_LEFT), "奥の基板は遊ぶ場所の幅")
+	eq(Field.ENEMY_ART.size(), Kit.ENEMY_COLORS.size(), "敵の絵は種類の数だけ")
+	ok(Kit.art("no_such_art") == null, "無い絵は null")
+	return true

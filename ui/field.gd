@@ -12,6 +12,13 @@ const KEY_BOX := 80.0
 const SHIP_W := 28.0
 const RING_R := 30.0
 const SHOT_LEN := 16.0
+# 立体の絵(v0.4.0、Kit.art)を置く範囲(形の中心から。tools/art/render.py の RECTS と同じ)。敵は ENEMY_COLORS と同じ順
+const ART_RECT := {"ship": Rect2(-18, -20, 36, 32), "small": Rect2(-20, -20, 40, 40), "fan": Rect2(-28, -28, 56, 56),
+	"pillar": Rect2(-26, -18, 52, 44), "waller": Rect2(-36, -18, 72, 36)}
+const ENEMY_ART := ["small", "fan", "pillar", "waller"]
+const WALL_ART_W := 32.0  # 壁の絵の 1 区切りの横幅(高さは B.WALL_H)
+const DEEP_ALPHA := 0.18  # 奥の基板の濃さ(手前の弾・印と張り合わない濃さ。TakoTower と同じ)
+const DEEP_SPEED := 14.0  # 奥の基板が下へ流れる速さ(px/秒)。点滅を弱める 入なら止める
 
 var snap: Dictionary = {}
 var reduce_flash := false
@@ -32,6 +39,7 @@ var key_state: Array[int] = []  # 最後に描いたキーの印(0 = 無し、1 
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED  # 壁の絵の区切りを横に敷き詰める
 	for k in Keys.COUNT:
 		key_glow_at.append(-100000)
 		key_state.append(0)
@@ -54,6 +62,7 @@ func _draw() -> void:
 		# 遊ぶ場所の外は 1 段暗く(窓の余りの部分まで)
 		draw_rect(Rect2(-2000, -2000, 2000 + B.FIELD_LEFT, 4720), Kit.C_OUT)
 		draw_rect(Rect2(B.FIELD_RIGHT, -2000, 2000 + 1280 - B.FIELD_RIGHT, 4720), Kit.C_OUT)
+		_deep(now)
 	_lasers()
 	_keys(now)
 	_walls()
@@ -67,6 +76,36 @@ func _draw() -> void:
 	_bullets()
 	_ship(now)
 	_hit_mark(now)
+
+
+# 遊ぶ場所の奥の基板(v0.4.0): 縦に繰り返す絵を、ゆっくり下へ流して薄く重ねる(奥行き)。絵が無ければ描かない
+func _deep(now: int) -> void:
+	var tex := Kit.art("deep")
+	if tex == null:
+		return
+	var r := Rect2(B.FIELD_LEFT, B.FIELD_TOP, B.FIELD_RIGHT - B.FIELD_LEFT, B.FIELD_BOTTOM - B.FIELD_TOP)
+	var h := tex.get_size().y * r.size.x / tex.get_size().x
+	var o := 0.0 if reduce_flash else fposmod(now / 1000.0 * DEEP_SPEED, h)
+	var y := r.position.y + o - h
+	while y < r.end.y:
+		var top := maxf(y, r.position.y)
+		var bottom := minf(y + h, r.end.y)
+		var src_y := (top - y) / h * tex.get_size().y
+		draw_texture_rect_region(tex, Rect2(r.position.x, top, r.size.x, bottom - top),
+			Rect2(0, src_y, tex.get_size().x, (bottom - top) / h * tex.get_size().y), Color(1, 1, 1, DEEP_ALPHA))
+		y += h
+
+
+# 立体の絵 name を、形の中心 c に置く(影を付けるなら右下に先に)。a は濃さ
+func _art_at(name: String, c: Vector2, a: float = 1.0, shadow: bool = true) -> bool:
+	var tex := Kit.art(name)
+	if tex == null:
+		return false
+	var r: Rect2 = ART_RECT[name]
+	if shadow:
+		draw_texture_rect(tex, Rect2(c + r.position + Kit.SHADOW_OFF, r.size), false, Color(Kit.SHADOW, Kit.SHADOW.a * a))
+	draw_texture_rect(tex, Rect2(c + r.position, r.size), false, Color(1, 1, 1, a))
+	return true
 
 
 # キーの枠。光線が当たるキーは柱の色、壁の隙間に入るキーは緑の線にする(枠は線だけ。中は塗らない)。
@@ -155,11 +194,25 @@ func _walls() -> void:
 		var l := minf(gx - half, B.FIELD_RIGHT)
 		var r := maxf(gx + half, B.FIELD_LEFT)
 		if l > B.FIELD_LEFT:
-			draw_rect(Rect2(B.FIELD_LEFT, y, l - B.FIELD_LEFT, B.WALL_H), Kit.C_WALLER)
+			_wall_bar(Rect2(B.FIELD_LEFT, y, l - B.FIELD_LEFT, B.WALL_H))
 			draw_line(Vector2(l, y - 8), Vector2(l, y + B.WALL_H + 8), Kit.C_WALLER, 2.0)
 		if r < B.FIELD_RIGHT:
-			draw_rect(Rect2(r, y, B.FIELD_RIGHT - r, B.WALL_H), Kit.C_WALLER)
+			_wall_bar(Rect2(r, y, B.FIELD_RIGHT - r, B.WALL_H))
 			draw_line(Vector2(r, y - 8), Vector2(r, y + B.WALL_H + 8), Kit.C_WALLER, 2.0)
+
+
+# 壁の帯: 立体の絵の区切りを横に並べる(影を右下に)。絵が無ければ塗りの四角
+func _wall_bar(r: Rect2) -> void:
+	var tex := Kit.art("wall")
+	if tex == null:
+		draw_rect(r, Kit.C_WALLER)
+		return
+	var k := Kit.ART_SCALE
+	for pass_i in 2:
+		var at := r.position + (Kit.SHADOW_OFF if pass_i == 0 else Vector2.ZERO)
+		draw_set_transform(at, 0.0, Vector2.ONE / k)
+		draw_texture_rect(tex, Rect2(Vector2.ZERO, r.size * k), true, Kit.SHADOW if pass_i == 0 else Color.WHITE)
+	draw_set_transform(Vector2.ZERO)
 
 
 func _enemy(e: Dictionary, now: int) -> void:
@@ -171,10 +224,14 @@ func _enemy(e: Dictionary, now: int) -> void:
 		col = col.lerp(Kit.C_WHITE, 0.35 if reduce_flash else 0.85)  # 点滅を弱める 入なら少し明るくするだけ
 	# 体力が減ると縁が細くなる
 	var w := 1.0 + 3.0 * clampf(float(e["hp"]) / float(B.ENEMY_HP[kind]), 0.0, 1.0)
+	# 立体の絵(v0.4.0)があれば、体はそれで描き、縁(体力)と白い光は前と同じ形で上に重ねる。塗りは白く光る間だけ
+	var solid := _art_at(ENEMY_ART[kind], c)
+	var fill_a := (0.55 if h >= 0 and h < B.SHOT_HIT_MS else 0.0) if solid else 0.35
 	match kind:
 		Sim.SMALL:
 			var pts := PackedVector2Array([c + Vector2(0, -16), c + Vector2(16, 0), c + Vector2(0, 16), c + Vector2(-16, 0), c + Vector2(0, -16)])
-			draw_colored_polygon(pts.slice(0, 4), Color(col, 0.35))
+			if fill_a > 0.0:
+				draw_colored_polygon(pts.slice(0, 4), Color(col, fill_a))
 			draw_polyline(pts, col, w, true)
 		Sim.FAN:
 			draw_arc(c, 24.0 - w / 2.0, 0.0, TAU, 32, col, w + 2.0, true)
@@ -183,11 +240,13 @@ func _enemy(e: Dictionary, now: int) -> void:
 				draw_line(c + v * 26.0, c + v * 36.0, col, 2.0, true)
 		Sim.PILLAR:
 			var pts := PackedVector2Array([c + Vector2(-22, -14), c + Vector2(22, -14), c + Vector2(0, 22), c + Vector2(-22, -14)])
-			draw_colored_polygon(pts.slice(0, 3), Color(col, 0.35))
+			if fill_a > 0.0:
+				draw_colored_polygon(pts.slice(0, 3), Color(col, fill_a))
 			draw_polyline(pts, col, w, true)
 		Sim.WALLER:
 			var r := Rect2(c - Vector2(32, 14), Vector2(64, 28))
-			draw_rect(r, Color(col, 0.35))
+			if fill_a > 0.0:
+				draw_rect(r, Color(col, fill_a))
 			draw_rect(r, col, false, w)
 
 
@@ -275,5 +334,7 @@ func _hit_mark(now: int) -> void:
 
 
 func _triangle(c: Vector2, col: Color) -> void:
+	if col.is_equal_approx(Color(Kit.C_SHIP, col.a)) and _art_at("ship", c, col.a, col.a > 0.9):  # 自機の立体の絵(残像は影なし)
+		return
 	var h := SHIP_W * 0.9
 	draw_colored_polygon(PackedVector2Array([c + Vector2(0, -h * 0.66), c + Vector2(SHIP_W / 2.0, h * 0.34), c + Vector2(-SHIP_W / 2.0, h * 0.34)]), col)
